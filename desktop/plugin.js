@@ -8,9 +8,13 @@
  * (Bayer 8x8) into a five-step palette taken from the theme's own colours. Type stays the app's own, and the
  * plugin makes no network requests.
  *
- * Every selector below is app DOM (data-slot / data-* names), not SDK API. If a
- * Desktop update renames one, that piece of the look falls back to the plain
- * palette rather than breaking anything.
+ * Desktop has two shells, the redesign (the default) and classic. The theme's
+ * colours carry both. The redesign paints its layout from --portal-* tokens,
+ * which the CSS below clears or veils so the scene shows through; classic reads
+ * the --ui-* surface tokens. The remaining decoration (tabs, composer, edges)
+ * styles app markup (data-slot / data-* names), because the plugin SDK has no
+ * decoration slots. If a Desktop update renames one, that piece of the look
+ * falls back to the plain palette rather than breaking anything.
  */
 
 import { THEMES_AREA } from '@hermes/plugin-sdk'
@@ -25,6 +29,11 @@ const NAME = 'borealis'
 // lists) don't get the scene.
 const T = `:root:is([data-hermes-theme="${NAME}"], [data-hermes-theme^="${NAME}-accent-"])`
 const isBorealis = name => name === NAME || name.startsWith(`${NAME}-accent-`)
+
+// An empty chat on screen: classic's intro, or the redesign's centred landing,
+// while no page is painted over it (the redesign keeps the chat mounted under
+// Settings and other pages and marks the root data-route-covered meanwhile).
+const EMPTY = `:not([data-route-covered]):is(:has([data-slot="aui_intro"]), :has([data-chat-landing="true"]))`
 
 /* ── Scene settings ──────────────────────────────────────────────────────── */
 
@@ -323,14 +332,20 @@ function readPalette() {
 /* ── The aurora stage: one fixed canvas behind the whole window ──────────── */
 
 function createStage() {
-  const canvas = document.createElement('canvas')
-  canvas.setAttribute('aria-hidden', 'true')
-  canvas.dataset.borealisScene = ''
   // Fixed under everything: z-index -1 in the root stacking context paints above
   // <html>'s background and below all app content, whose field surfaces the CSS
-  // below turns transparent.
-  canvas.style.cssText =
-    'position:fixed;left:0;top:0;z-index:-1;pointer-events:none;image-rendering:pixelated;image-rendering:crisp-edges;'
+  // below turns transparent. The layer carries its own paper, so the canvas
+  // fades to paper even where Window Glass clears <html> and <body> (the macOS
+  // default), instead of to the see-through window material.
+  const layer = document.createElement('div')
+  layer.setAttribute('aria-hidden', 'true')
+  layer.dataset.borealisStage = ''
+  layer.style.cssText = 'position:fixed;inset:0;z-index:-1;pointer-events:none;background-color:var(--ui-bg-chrome);'
+
+  const canvas = document.createElement('canvas')
+  canvas.dataset.borealisScene = ''
+  canvas.style.cssText = 'position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;'
+  layer.append(canvas)
 
   const gl = canvas.getContext('webgl', {
     alpha: false,
@@ -346,7 +361,7 @@ function createStage() {
     return { refresh() {}, destroy() {} }
   }
 
-  document.body.prepend(canvas)
+  document.body.prepend(layer)
 
   let program = null
   let locations = {}
@@ -502,7 +517,7 @@ function createStage() {
       canvas.removeEventListener('webglcontextlost', onLost)
       canvas.removeEventListener('webglcontextrestored', onRestored)
       gl.getExtension('WEBGL_lose_context')?.loseContext()
-      canvas.remove()
+      layer.remove()
     }
   }
 }
@@ -576,6 +591,10 @@ const CSS = `
 ${T} {
   --borealis-rule: color-mix(in srgb, var(--theme-foreground) 16%, transparent);
   --borealis-dim: color-mix(in srgb, var(--theme-foreground) 58%, transparent);
+  /* How much paper veils the sky under the sidebar: more on an empty chat,
+     where the scene behind it is at full strength. */
+  --borealis-veil: 55%;
+  --borealis-fade: 700ms;
 
   /* One painter for the field: <html> holds the paper, the aurora canvas sits on
      it, and the field surfaces go clear so both show through. Same shape as
@@ -617,38 +636,47 @@ ${T} [data-glass-raised] {
    would sit between the words and the scene. These overrides hand the portal
    the same clearance — the ground goes transparent, the stage veils go clear,
    the portal's grain steps aside because the dither is this theme's texture,
-   and the sidebar's panel takes the same paper veil the classic rules give
-   [data-slot="sidebar"] (its interior fills stay opaque, for the reason given
-   below). The composer keeps its opaque --portal-composer-fill: a solid card
-   over the sky, exactly as the classic composer-surface rule intends. */
+   and the sidebar's panel takes the same paper veil as the classic sidebar
+   (its interior fills stay opaque, for the reason given below). The composer
+   keeps its opaque --portal-composer-fill: a solid card over the sky, exactly
+   as the classic composer-surface rule intends. */
 
 ${T}[data-shell='portal'] {
   --portal-surface-canvas: transparent !important;
-  --portal-surface-stage: transparent !important;
+  /* The stage flattened: what pinned page bars and covers paint, so keep it
+     paper (a clear one let a page's cards scroll visibly under its tab bar).
+     The chat and editor surfaces it feeds stay clear, as in classic. */
+  --portal-surface-stage: var(--ui-bg-chrome) !important;
+  --ui-chat-surface-background: transparent !important;
+  --ui-editor-surface-background: transparent !important;
   --artwork-paint: linear-gradient(transparent) !important;
   --portal-surface-stage-veil: transparent !important;
   --portal-surface-stage-veil-conversation: transparent !important;
   --artwork-panel-noise: linear-gradient(transparent) !important;
   --artwork-stage-noise: linear-gradient(transparent) !important;
-  --portal-sidebar-panel-background: color-mix(in srgb, var(--ui-bg-chrome) 55%, transparent) !important;
+  --portal-sidebar-panel-background: color-mix(in srgb, var(--ui-bg-chrome) var(--borealis-veil), transparent) !important;
 }
 
-/* An empty chat lifts the sidebar veil to 82%, as in the classic rules below.
-   The portal's landing marks itself with data-chat-landing rather than only
-   the intro splash slot. The sidebar's interior fills (--portal-sidebar-
-   background: agent cards, sticky headings, the pinned shelf) stay opaque —
-   they paint over the veil, and a translucent one lets the list bleed
-   through, the same reason the classic rules keep raised content filled. */
-${T}:is(:has([data-slot="aui_intro"]), :has([data-chat-landing="true"]))[data-shell='portal'] {
-  --portal-sidebar-panel-background: color-mix(in srgb, var(--ui-bg-chrome) 82%, transparent) !important;
+/* Below 640px the rail slides over the page as a sheet painted in the canvas
+   colour, so while a sheet is open the canvas takes the paper back: a clear one
+   let the page's words show through the rail's icons. */
+@media (max-width: 639.98px) {
+  ${T}[data-shell='portal'][data-portal-sheet] {
+    --portal-surface-canvas: var(--ui-bg-chrome) !important;
+  }
 }
+
+/* The sidebar's interior fills (--portal-sidebar-background: agent cards,
+   sticky headings, the pinned shelf) stay opaque: they paint over the veil, and
+   a translucent one lets the list bleed through, the same reason the classic
+   rules keep raised content filled. */
 
 /* The scene is at full strength only on an empty chat. Once there is text to
    read (a conversation, or any other page), it fades back so it never competes
-   with the words. The canvas sits on <html>'s paper, so opacity fades to paper. */
+   with the words. The canvas sits on its layer's paper, so opacity fades to paper. */
 ${T} canvas[data-borealis-scene] {
   opacity: 0.15;
-  transition: opacity 700ms ease;
+  transition: opacity var(--borealis-fade) ease;
 }
 
 /* On paper the app's grey tool-call text has less contrast to spare than it does
@@ -658,29 +686,27 @@ ${T}:not(.dark) canvas[data-borealis-scene] {
   opacity: 0.09;
 }
 
-${T}:is(:has([data-slot="aui_intro"]), :has([data-chat-landing="true"])) canvas[data-borealis-scene] {
+${T}${EMPTY} {
+  --borealis-veil: 82%;
+}
+
+${T}${EMPTY} canvas[data-borealis-scene] {
   opacity: 1;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  ${T} {
+    --borealis-fade: 0ms;
+  }
+}
+
 /* The sky runs under the sessions sidebar too, behind a veil of paper so the
-   small grey text (timestamps, the search hint) keeps its contrast. The veil is
-   heavier on an empty chat, where the scene behind it is at full strength. */
+   small grey text (timestamps, the search hint) keeps its contrast. */
 ${T} [data-slot="sidebar"] {
   position: relative;
   border-right: 0 !important;
-  background-color: color-mix(in srgb, var(--ui-bg-chrome) 55%, transparent) !important;
-  transition: background-color 700ms ease;
-}
-
-${T}:has([data-slot="aui_intro"]) [data-slot="sidebar"] {
-  background-color: color-mix(in srgb, var(--ui-bg-chrome) 82%, transparent) !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  ${T} canvas[data-borealis-scene],
-  ${T} [data-slot="sidebar"] {
-    transition: none;
-  }
+  background-color: color-mix(in srgb, var(--ui-bg-chrome) var(--borealis-veil), transparent) !important;
+  transition: background-color var(--borealis-fade) ease;
 }
 
 /* ── Edges dissolve: dither-fade rules instead of hairlines ──────────────── */
@@ -721,8 +747,7 @@ ${T} [data-sash-overlap] {
 
 /* ── Tabs: small mono caps; the active one carries a dithered block ──────── */
 
-${T} [data-slot="pane-tab"],
-${T} [data-tree-tab] {
+${T} [data-slot="pane-tab"] {
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   letter-spacing: 0.08em;
@@ -732,14 +757,12 @@ ${T} [data-tree-tab] {
   border-radius: 2px !important;
 }
 
-${T} [data-slot="pane-tab"][data-active="true"],
-${T} [data-tree-tab][data-active="true"] {
+${T} [data-slot="pane-tab"][data-active="true"] {
   color: var(--theme-foreground);
   background-color: color-mix(in srgb, var(--theme-foreground) 7%, transparent) !important;
 }
 
-${T} [data-slot="pane-tab"][data-active="true"]::before,
-${T} [data-tree-tab][data-active="true"]::before {
+${T} [data-slot="pane-tab"][data-active="true"]::before {
   content: '';
   flex: none;
   display: inline-block;
@@ -749,8 +772,7 @@ ${T} [data-tree-tab][data-active="true"]::before {
   background: ${checker('var(--theme-midground)')};
 }
 
-${T} [data-slot="pane-tab"][data-active="true"]::after,
-${T} [data-tree-tab][data-active="true"]::after {
+${T} [data-slot="pane-tab"][data-active="true"]::after {
   display: none !important;
 }
 
@@ -799,32 +821,13 @@ ${T} [data-slot="kbd"].bg-primary {
   color: var(--dt-midground-foreground) !important;
 }
 
-${T} [data-slot="sidebar-input"],
-${T} [data-slot="sidebar"] input[type="search"] {
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: linear-gradient(var(--borealis-rule), var(--borealis-rule)) 0 100% / 100% 1px no-repeat !important;
-}
+/* ── Empty chat: the intro line (classic) ────────────────────────────────── */
 
-/* ── Empty chat: a solid title ───────────────────────────────────────────── */
-
-${T} .wordmark {
-  /* .fit-text sizes the letters to fill this width; cap it so the title stays a
-     title on wide windows. (--fit-max doesn't work here: the app's formula
-     offsets it by a support sentinel.) */
-  width: min(calc(100% - 1rem), 46rem) !important;
-  mix-blend-mode: normal !important;
-}
-
-/* Solid letters, no background-clip: the fitted text overflows its parent box
-   (the hidden width twin still takes flex space), and a clipped fill only
-   paints inside a box, so the last letters went missing. */
-${T} .wordmark > span:not([aria-hidden]) > span {
+/* Classic's intro line sits right in the curtains' brightest band, so it takes
+   the full ink and a halo of paper to stay readable over the full-strength sky. */
+${T} [data-slot="aui_intro"] p {
   color: var(--theme-foreground);
-}
-
-${T} [data-slot="aui_intro"] p:not(.wordmark) {
-  color: var(--borealis-dim);
+  text-shadow: 0 0 2px var(--ui-bg-chrome), 0 0 6px var(--ui-bg-chrome), 0 0 12px var(--ui-bg-chrome);
   font-size: 1.0625rem;
   line-height: 1.6;
   max-width: 46ch;
