@@ -609,6 +609,40 @@ ${T} [data-glass-raised] {
   --ui-editor-surface-background: var(--ui-bg-chrome);
 }
 
+/* ── The portal shell (the redesign) ───────────────────────────────────────
+
+   The portal repaints the window from its own token layer: the ground, the
+   artwork stack, the stage veils and the sidebar all read --portal-* tokens,
+   never the classic surface vars above, so an opaque --portal-surface-canvas
+   would sit between the words and the scene. These overrides hand the portal
+   the same clearance — the ground goes transparent, the stage veils go clear,
+   the portal's grain steps aside because the dither is this theme's texture,
+   and the sidebar's panel takes the same paper veil the classic rules give
+   [data-slot="sidebar"] (its interior fills stay opaque, for the reason given
+   below). The composer keeps its opaque --portal-composer-fill: a solid card
+   over the sky, exactly as the classic composer-surface rule intends. */
+
+${T}[data-shell='portal'] {
+  --portal-surface-canvas: transparent !important;
+  --portal-surface-stage: transparent !important;
+  --artwork-paint: linear-gradient(transparent) !important;
+  --portal-surface-stage-veil: transparent !important;
+  --portal-surface-stage-veil-conversation: transparent !important;
+  --artwork-panel-noise: linear-gradient(transparent) !important;
+  --artwork-stage-noise: linear-gradient(transparent) !important;
+  --portal-sidebar-panel-background: color-mix(in srgb, var(--ui-bg-chrome) 55%, transparent) !important;
+}
+
+/* An empty chat lifts the sidebar veil to 82%, as in the classic rules below.
+   The portal's landing marks itself with data-chat-landing rather than only
+   the intro splash slot. The sidebar's interior fills (--portal-sidebar-
+   background: agent cards, sticky headings, the pinned shelf) stay opaque —
+   they paint over the veil, and a translucent one lets the list bleed
+   through, the same reason the classic rules keep raised content filled. */
+${T}:is(:has([data-slot="aui_intro"]), :has([data-chat-landing="true"]))[data-shell='portal'] {
+  --portal-sidebar-panel-background: color-mix(in srgb, var(--ui-bg-chrome) 82%, transparent) !important;
+}
+
 /* The scene is at full strength only on an empty chat. Once there is text to
    read (a conversation, or any other page), it fades back so it never competes
    with the words. The canvas sits on <html>'s paper, so opacity fades to paper. */
@@ -624,7 +658,7 @@ ${T}:not(.dark) canvas[data-borealis-scene] {
   opacity: 0.09;
 }
 
-${T}:has([data-slot="aui_intro"]) canvas[data-borealis-scene] {
+${T}:is(:has([data-slot="aui_intro"]), :has([data-chat-landing="true"])) canvas[data-borealis-scene] {
   opacity: 1;
 }
 
